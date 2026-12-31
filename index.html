@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>APEX CITY — Open World Drive</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#09131c;font-family:system-ui,Arial;color:#fff}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#hud{position:fixed;inset:0;pointer-events:none}
+.pill{position:absolute;top:14px;background:#07131dcc;border:1px solid #ffffff30;border-radius:14px;padding:9px 13px;backdrop-filter:blur(8px);font-weight:700;text-shadow:0 2px 5px #000}
+#brand{left:14px;font-size:13px;letter-spacing:2px;color:#8fe9ff}
+#speed{right:14px;text-align:right;font-size:13px}#speed strong{font-size:25px;color:#fff}
+#hint{position:absolute;left:50%;top:16px;transform:translateX(-50%);font-size:11px;color:#d9f4ff;white-space:nowrap;opacity:.85}
+#controls{position:absolute;bottom:18px;left:0;right:0;display:flex;justify-content:space-between;align-items:end;padding:0 18px;pointer-events:none}
+.group{display:flex;gap:12px;pointer-events:auto}
+.ctrl{width:66px;height:66px;border-radius:18px;border:1px solid #ffffff55;background:#07131dcc;color:white;font-size:25px;font-weight:800;box-shadow:0 5px 18px #0008;touch-action:none}
+.ctrl:active{background:#167a99}
+#gas{height:82px;width:82px;border-radius:50%;background:#087d70dd}
+#brake{background:#9b3d45dd}
+#message{position:absolute;left:50%;bottom:112px;transform:translateX(-50%);font-size:12px;background:#07131dcc;padding:8px 12px;border-radius:12px;white-space:nowrap;color:#dff8ff}
+#start{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(#07131c99,#07131ceF);z-index:3}
+.panel{width:min(90%,420px);padding:28px;border:1px solid #ffffff35;border-radius:24px;background:#0a1b28ee;text-align:center;box-shadow:0 20px 70px #0009}
+.panel h1{letter-spacing:4px;margin:0;color:#8fe9ff}.panel p{color:#c5d6df;line-height:1.5;font-size:14px}
+#play{border:0;border-radius:14px;padding:14px 30px;background:linear-gradient(90deg,#00a7c7,#087d70);color:white;font-weight:900;font-size:16px}
+.small{font-size:11px!important;color:#91aab8!important}
+@media(min-width:800px){.ctrl{width:74px;height:74px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div id="brand" class="pill">APEX CITY <span style="color:#fff">/ OPEN WORLD</span></div>
+ <div id="hint">EXPLORE • DRIVE • DISCOVER</div>
+ <div id="speed" class="pill">SPEED<br><strong id="spd">0</strong> km/h</div>
+ <div id="message">WASD / Arrow keys or touch controls</div>
+ <div id="controls">
+  <div class="group"><button class="ctrl" id="left">◀</button><button class="ctrl" id="right">▶</button></div>
+  <div class="group"><button class="ctrl" id="brake">▼</button><button class="ctrl" id="gas">▲</button></div>
+ </div>
+</div>
+<div id="start"><div class="panel">
+ <h1>APEX CITY</h1><p>Open-world driving prototype<br>Explore the city in your first supercar.</p>
+ <button id="play">START ENGINE</button>
+ <p class="small">Prototype 01 • Mobile + Desktop<br>Landscape mode recommended</p>
+</div></div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W=0,H=0,dpr=1,started=false;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+const input={left:false,right:false,gas:false,brake:false};
+function bind(id,key){const el=document.getElementById(id);['pointerdown'].forEach(ev=>el.addEventListener(ev,e=>{e.preventDefault();input[key]=true;el.setPointerCapture?.(e.pointerId)}));['pointerup','pointercancel','lostpointercapture'].forEach(ev=>el.addEventListener(ev,e=>{e.preventDefault();input[key]=false}))}
+bind('left','left');bind('right','right');bind('gas','gas');bind('brake','brake');
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(k==='arrowleft'||k==='a')input.left=true;if(k==='arrowright'||k==='d')input.right=true;if(k==='arrowup'||k==='w')input.gas=true;if(k==='arrowdown'||k==='s')input.brake=true});
+addEventListener('keyup',e=>{const k=e.key.toLowerCase();if(k==='arrowleft'||k==='a')input.left=false;if(k==='arrowright'||k==='d')input.right=false;if(k==='arrowup'||k==='w')input.gas=false;if(k==='arrowdown'||k==='s')input.brake=false});
+let speed=0,steer=0,offset=0,distance=0,worldTime=0;
+const buildings=[];
+for(let i=0;i<44;i++)buildings.push({side:i%2?1:-1,z:i*170+Math.random()*90,w:45+Math.random()*65,h:90+Math.random()*210,color:['#233c4b','#294b59','#344451','#3a5260','#1f3544'][i%5],windows:Math.random()});
+const traffic=Array.from({length:8},(_,i)=>({z:500+i*360,lane:(i%3-1)*.42,color:['#e34c55','#e4b64c','#4aa6c7','#e8e8e8'][i%4]}));
+function rounded(x,y,w,h,r,fill){ctx.fillStyle=fill;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
+function project(z,lane=0){const depth=1/(1+z/900);const horizon=H*.39;return{x:W/2+(lane*W*.38-offset*depth*W*.12)*depth,y:horizon+(H-horizon)*depth,scale:depth}}
+function drawSky(){let g=ctx.createLinearGradient(0,0,0,H*.55);g.addColorStop(0,'#10283d');g.addColorStop(.65,'#477c91');g.addColorStop(1,'#d2a77c');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+let sun=ctx.createRadialGradient(W*.78,H*.2,4,W*.78,H*.2,100);sun.addColorStop(0,'#fff0c2aa');sun.addColorStop(1,'#fff0c200');ctx.fillStyle=sun;ctx.fillRect(W*.55,0,W*.45,H*.5);
+ctx.fillStyle='#1a3440';for(let i=0;i<18;i++){let x=i*W/14-(offset*9%W);let hh=35+(i*37%90);ctx.fillRect(x,H*.39-hh,32,hh)}}
+function drawRoad(){
+const hy=H*.39;ctx.fillStyle='#25323a';ctx.fillRect(0,hy,W,H-hy);
+ctx.fillStyle='#42515a';ctx.beginPath();ctx.moveTo(W*.39,hy);ctx.lineTo(W*.61,hy);ctx.lineTo(W*1.2,H);ctx.lineTo(-W*.2,H);ctx.closePath();ctx.fill();
+ctx.strokeStyle='#f0e3b1';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(W*.39,hy);ctx.lineTo(-W*.12,H);ctx.moveTo(W*.61,hy);ctx.lineTo(W*1.12,H);ctx.stroke();
+for(let i=0;i<14;i++){let z=(i*120+offset*1.5)%1600;let p=project(z);let y=p.y;let half=(W*.11)+(W*.40*p.scale);ctx.strokeStyle='#d5d7cf';ctx.lineWidth=Math.max(1,4*p.scale);ctx.setLineDash([24*p.scale,22*p.scale]);ctx.beginPath();ctx.moveTo(W/2,y);ctx.lineTo(W/2,y+8*p.scale);ctx.stroke();ctx.setLineDash([])}
+}
+function drawBuildings(){
+for(const b of buildings){let z=(b.z-distance%7480+7480)%7480;if(z<30)z+=7480;let p=project(z,b.side*.95);let s=p.scale;let x=p.x+(b.side*W*.22*s),y=p.y;let bw=b.w*s*1.5,bh=b.h*s*1.8;if(bw<2)continue;
+ctx.fillStyle=b.color;ctx.fillRect(x-bw/2,y-bh,bw,bh);
+ctx.fillStyle='#8bc4ce22';for(let wy=y-bh+8*s;wy<y-5*s;wy+=17*s){for(let wx=x-bw/2+5*s;wx<x+bw/2-3*s;wx+=13*s){ctx.fillRect(wx,wy,5*s,7*s)}}
+ctx.fillStyle='#142733';ctx.fillRect(x-bw/2,y-bh,bw,4*s);
+}}
+function drawTraffic(){
+for(const car of traffic){car.z-=speed*.65;if(car.z<30)car.z=2600+Math.random()*600;let p=project(car.z,car.lane);let cw=34*p.scale+2,ch=55*p.scale+4;if(p.y>H+40)continue;
+rounded(p.x-cw/2,p.y-ch*.65,cw,ch,5*p.scale,car.color);
+ctx.fillStyle='#b8e4ed';ctx.fillRect(p.x-cw*.34,p.y-ch*.52,cw*.68,ch*.18);
+ctx.fillStyle='#ffdf9b';ctx.fillRect(p.x-cw*.42,p.y-ch*.12,cw*.18,ch*.07);ctx.fillRect(p.x+cw*.24,p.y-ch*.12,cw*.18,ch*.07);
+}}
+function drawPlayer(){
+const x=W/2+steer*W*.18,y=H*.79;ctx.save();ctx.translate(x,y);
+ctx.fillStyle='#0008';ctx.beginPath();ctx.ellipse(0,23,45,13,0,0,Math.PI*2);ctx.fill();
+rounded(-35,-57,70,105,17,'#a90e2d');rounded(-28,-48,56,34,12,'#263f50');
+ctx.fillStyle='#a9d8e4';ctx.beginPath();ctx.moveTo(-24,-43);ctx.lineTo(24,-43);ctx.lineTo(20,-18);ctx.lineTo(-20,-18);ctx.closePath();ctx.fill();
+ctx.fillStyle='#f5d6bd';ctx.fillRect(-31,20,9,9);ctx.fillRect(22,20,9,9);
+ctx.fillStyle='#fff2b1';ctx.fillRect(-29,-5,12,7);ctx.fillRect(17,-5,12,7);
+ctx.fillStyle='#161d25';ctx.fillRect(-39,-30,8,28);ctx.fillRect(31,-30,8,28);
+ctx.restore();
+}
+function draw(){
+drawSky();drawBuildings();drawRoad();drawTraffic();drawPlayer();
+const vignette=ctx.createRadialGradient(W/2,H/2,H*.25,W/2,H/2,H*.8);vignette.addColorStop(0,'#0000');vignette.addColorStop(1,'#06121a66');ctx.fillStyle=vignette;ctx.fillRect(0,0,W,H);
+}
+let last=0;
+function loop(t){let dt=Math.min((t-last)/16.67||1,2);last=t;if(started){
+if(input.gas)speed=Math.min(210,speed+0.85*dt);else speed=Math.max(0,speed-0.22*dt);
+if(input.brake)speed=Math.max(0,speed-1.7*dt);
+let turn=(input.left?-1:0)+(input.right?1:0);steer=Math.max(-1,Math.min(1,steer+turn*.075*dt));if(!turn)steer*=Math.pow(.91,dt);
+offset+=steer*speed*.006*dt;distance+=speed*.20*dt;worldTime+=dt;
+document.getElementById('spd').textContent=Math.round(speed);
+}
+draw();requestAnimationFrame(loop)}
+document.getElementById('play').addEventListener('click',()=>{started=true;document.getElementById('start').style.display='none';document.getElementById('message').textContent='Enjoy the drive — explore the city!'});
+requestAnimationFrame(loop);
+})();
+</script>
+</body></html>
